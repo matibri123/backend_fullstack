@@ -4,6 +4,13 @@ target/
 !**/src/main/**/target/
 !**/src/test/**/target/
 
+### Archivos con credenciales o entornos locales ###
+.env
+.env.*
+*.local
+src/main/resources/application-local.properties
+src/main/resources/application-secret.properties
+
 ### STS ###
 .apt_generated
 .classpath

@@ -1,8 +1,9 @@
 package com.backend.backend.model;
 
-import jakarta.persistence.*;
-import jakarta.validation.constraints.*;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.persistence.*;
+import jakarta.validation.constraints.Email;
+import jakarta.validation.constraints.NotBlank;
 
 @Entity
 @Table(name = "usuarios")
@@ -27,7 +28,7 @@ public class Usuario {
     private String password;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
+    @Column(nullable = false, length = 20)
     private Rol rol = Rol.CLIENTE;
 
     @Column(nullable = false)
@@ -36,8 +37,7 @@ public class Usuario {
     public Usuario() {
     }
 
-    public Usuario(String nombre, String correo,
-                   String password, Rol rol) {
+    public Usuario(String nombre, String correo, String password, Rol rol) {
         this.nombre = nombre;
         this.correo = correo;
         this.password = password;

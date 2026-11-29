@@ -5,11 +5,11 @@ import jakarta.validation.constraints.NotBlank;
 
 public record LoginRequest(
 
-    @NotBlank
-    @Email
+    @NotBlank(message = "El correo es obligatorio")
+    @Email(message = "El formato del correo no es válido")
     String correo,
 
-    @NotBlank
+    @NotBlank(message = "La contraseña es obligatoria")
     String password
 
 ) {}
