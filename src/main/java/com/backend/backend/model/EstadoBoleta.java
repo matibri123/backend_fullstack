@@ -5,5 +5,6 @@ public enum EstadoBoleta {
     PAGADA,
     ENVIADA,
     ENTREGADA,
-    CANCELADA
+    CANCELADA,
+    DEVUELTA
 }

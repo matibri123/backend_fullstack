@@ -152,10 +152,19 @@ public class BoletaService {
         Boleta boleta = obtenerEntidadPorId(id);
         EstadoBoleta estadoActual = boleta.getEstado();
 
-        if (estadoActual == EstadoBoleta.CANCELADA && nuevoEstado != EstadoBoleta.CANCELADA) {
+        if ((estadoActual == EstadoBoleta.CANCELADA || estadoActual == EstadoBoleta.DEVUELTA)
+                && nuevoEstado != estadoActual) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
-                    "No se puede cambiar el estado de una boleta que ya fue cancelada"
+                    "No se puede cambiar el estado de una boleta que ya fue "
+                            + estadoActual.name().toLowerCase()
+            );
+        }
+
+        if (nuevoEstado == EstadoBoleta.DEVUELTA && estadoActual != EstadoBoleta.DEVUELTA) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Use el endpoint /devolver para registrar una devolución"
             );
         }
 
@@ -173,7 +182,7 @@ public class BoletaService {
     public void eliminar(Long id) {
         Boleta boleta = obtenerEntidadPorId(id);
 
-        if (boleta.getEstado() != EstadoBoleta.CANCELADA) {
+        if (boleta.getEstado() != EstadoBoleta.CANCELADA && boleta.getEstado() != EstadoBoleta.DEVUELTA) {
             reponerStockBoleta(boleta);
         }
 
@@ -194,5 +203,65 @@ public class BoletaService {
                         HttpStatus.NOT_FOUND,
                         "Boleta no encontrada con ID: " + id
                 ));
+    }
+
+    @Transactional
+    public BoletaResponse devolverBoleta(Long boletaId, String correoUsuario, boolean esAdmin) {
+        Boleta boleta = boletaRepository.findById(boletaId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Boleta no encontrada"));
+
+        if (!esAdmin && !boleta.getUsuario().getCorreo().equalsIgnoreCase(correoUsuario)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No puedes devolver una boleta de otro usuario");
+        }
+
+        EstadoBoleta estadoAnterior = boleta.getEstado();
+        if (estadoAnterior == EstadoBoleta.CANCELADA || estadoAnterior == EstadoBoleta.DEVUELTA) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "La boleta ya fue " + estadoAnterior.name().toLowerCase() + " y su stock ya fue repuesto.");
+        }
+
+        for (DetalleBoleta detalle : boleta.getDetalles()) {
+            Producto producto = detalle.getProducto();
+            producto.setStock(producto.getStock() + detalle.getCantidad());
+            productoRepository.save(producto);
+        }
+
+        boleta.setEstado(EstadoBoleta.DEVUELTA);
+        return BoletaResponse.fromEntity(boletaRepository.save(boleta));
+    }
+
+    @Transactional(readOnly = true)
+    public java.util.Map<String, Object> generarReporteVentas() {
+        java.util.List<Boleta> todas = boletaRepository.findAll();
+
+        long ventasValidas = 0;
+        long ventasDevueltas = 0;
+        long ventasCanceladas = 0;
+        long totalRecaudado = 0;
+        long totalDevuelto = 0;
+
+        for (Boleta b : todas) {
+            if (b.getEstado() == EstadoBoleta.DEVUELTA) {
+                ventasDevueltas++;
+                totalDevuelto += b.getTotal();
+            } else if (b.getEstado() == EstadoBoleta.CANCELADA) {
+                ventasCanceladas++;
+            } else {
+                ventasValidas++;
+                totalRecaudado += b.getTotal();
+            }
+        }
+
+        long ticketPromedio = ventasValidas > 0 ? Math.round((double) totalRecaudado / ventasValidas) : 0;
+
+        java.util.Map<String, Object> reporte = new java.util.HashMap<>();
+        reporte.put("totalBoletas", todas.size());
+        reporte.put("ventasValidas", ventasValidas);
+        reporte.put("ventasDevueltas", ventasDevueltas);
+        reporte.put("ventasCanceladas", ventasCanceladas);
+        reporte.put("totalRecaudado", totalRecaudado);
+        reporte.put("totalDevuelto", totalDevuelto);
+        reporte.put("ticketPromedio", ticketPromedio);
+        return reporte;
     }
 }

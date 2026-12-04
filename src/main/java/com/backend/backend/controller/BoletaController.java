@@ -110,4 +110,16 @@ public class BoletaController {
         boletaService.eliminar(id);
         return ResponseEntity.noContent().build();
     }
+
+    @PatchMapping("/{id}/devolver")
+    public ResponseEntity<?> devolverCompra(@PathVariable Long id, org.springframework.security.core.Authentication auth) {
+        boolean esAdmin = auth.getAuthorities().stream()
+                .anyMatch(a -> a.getAuthority().equals("ROLE_ADMIN"));
+        return ResponseEntity.ok(boletaService.devolverBoleta(id, auth.getName(), esAdmin));
+    }
+
+    @GetMapping("/reporte")
+    public ResponseEntity<java.util.Map<String, Object>> obtenerReporteVentas() {
+        return ResponseEntity.ok(boletaService.generarReporteVentas());
+    }
 }

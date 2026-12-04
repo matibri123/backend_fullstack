@@ -116,18 +116,19 @@ class SecurityRolesIntegrationTest {
     @Test
     void adminPuedeCrearCategoriaRetorna201() throws Exception {
         String tokenAdmin = generarAccessTokenPara("admin@modaexpress.cl");
-        String payload = """
+        String nombreUnico = "ACCESORIOS_" + System.currentTimeMillis();
+        String payload = String.format("""
                 {
-                  "nombre": "ACCESORIOS"
+                  "nombre": "%s"
                 }
-                """;
+                """, nombreUnico);
 
         mockMvc.perform(post("/api/v1/categorias")
                         .header("Authorization", "Bearer " + tokenAdmin)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.nombre").value("ACCESORIOS"));
+                .andExpect(jsonPath("$.nombre").value(nombreUnico));
     }
 
     @Test

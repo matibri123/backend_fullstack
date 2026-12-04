@@ -105,6 +105,10 @@ public class SecurityConfig {
                 ).authenticated()
                 .requestMatchers(
                     HttpMethod.GET,
+                    "/api/v1/boletas/reporte"
+                ).hasAnyRole("ADMIN", "VENDEDOR")
+                .requestMatchers(
+                    HttpMethod.GET,
                     "/api/v1/boletas"
                 ).hasAnyRole("ADMIN", "VENDEDOR")
                 .requestMatchers(
