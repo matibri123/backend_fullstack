@@ -1,0 +1,10 @@
+target/
+.vscode/
+.idea/
+*.iml
+*.log
+.env
+.env.*
+!.env.example
+application-local.properties
+application-prod.properties
