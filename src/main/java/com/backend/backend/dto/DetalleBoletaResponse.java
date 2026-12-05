@@ -9,6 +9,7 @@ public record DetalleBoletaResponse(
     String productoNombre,
     String productoImagen,
     String talla,
+    String color,
     Integer cantidad,
     Integer precioUnitario,
     Integer subtotal
@@ -21,6 +22,7 @@ public record DetalleBoletaResponse(
                 detalle.getProducto().getNombre(),
                 detalle.getProducto().getImagen(),
                 detalle.getTalla(),
+                detalle.getColor() != null ? detalle.getColor() : "UNICO",
                 detalle.getCantidad(),
                 detalle.getPrecioUnitario(),
                 detalle.getSubtotal()

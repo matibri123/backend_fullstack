@@ -1,14 +1,14 @@
 package com.backend.backend.service;
 
+import com.backend.backend.client.InventarioClient;
+import com.backend.backend.client.InventarioClient.ItemReservaPayload;
+import com.backend.backend.client.InventarioClient.ReservaRespuesta;
+import com.backend.backend.client.PagoClient;
+import com.backend.backend.client.PagoClient.PagoRespuesta;
 import com.backend.backend.dto.BoletaRequest;
 import com.backend.backend.dto.BoletaResponse;
 import com.backend.backend.dto.DetalleBoletaRequest;
-import com.backend.backend.model.Boleta;
-import com.backend.backend.model.DetalleBoleta;
-import com.backend.backend.model.EstadoBoleta;
-import com.backend.backend.model.Producto;
-import com.backend.backend.model.Rol;
-import com.backend.backend.model.Usuario;
+import com.backend.backend.model.*;
 import com.backend.backend.repository.BoletaRepository;
 import com.backend.backend.repository.ProductoRepository;
 import com.backend.backend.repository.UsuarioRepository;
@@ -18,8 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.time.LocalDateTime;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 
 @Service
 public class BoletaService {
@@ -29,14 +28,20 @@ public class BoletaService {
     private final BoletaRepository boletaRepository;
     private final ProductoRepository productoRepository;
     private final UsuarioRepository usuarioRepository;
+    private final InventarioClient inventarioClient;
+    private final PagoClient pagoClient;
 
     public BoletaService(
             BoletaRepository boletaRepository,
             ProductoRepository productoRepository,
-            UsuarioRepository usuarioRepository) {
+            UsuarioRepository usuarioRepository,
+            InventarioClient inventarioClient,
+            PagoClient pagoClient) {
         this.boletaRepository = boletaRepository;
         this.productoRepository = productoRepository;
         this.usuarioRepository = usuarioRepository;
+        this.inventarioClient = inventarioClient;
+        this.pagoClient = pagoClient;
     }
 
     @Transactional
@@ -47,61 +52,93 @@ public class BoletaService {
                         "Usuario autenticado no encontrado"
                 ));
 
-        Boleta boleta = new Boleta();
-        boleta.setUsuario(usuario);
-        boleta.setFecha(LocalDateTime.now());
-        boleta.setEstado(EstadoBoleta.PAGADA);
-
-        int subtotalAcumulado = 0;
+        List<ItemReservaPayload> itemsAReservar = new ArrayList<>();
+        Map<String, Producto> productosCache = new HashMap<>();
+        int subtotalCalculado = 0;
 
         for (DetalleBoletaRequest item : request.items()) {
             if (item.cantidad() == null || item.cantidad() <= 0) {
-                throw new ResponseStatusException(
-                        HttpStatus.BAD_REQUEST,
-                        "La cantidad debe ser mayor a 0"
-                );
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cantidad debe ser mayor a 0");
             }
+            String prodId = item.productoId().trim();
+            Producto producto = productosCache.computeIfAbsent(prodId, id ->
+                    productoRepository.findById(id)
+                            .orElseThrow(() -> new ResponseStatusException(
+                                    HttpStatus.NOT_FOUND,
+                                    "Producto no encontrado: " + id
+                            ))
+            );
 
-            Producto producto = productoRepository.findById(item.productoId())
-                    .orElseThrow(() -> new ResponseStatusException(
-                            HttpStatus.NOT_FOUND,
-                            "Producto no encontrado: " + item.productoId()
-                    ));
+            String tallaNorm = item.talla().trim().toUpperCase(Locale.ROOT);
+            String colorNorm = (item.color() == null || item.color().isBlank())
+                    ? "UNICO" : item.color().trim().toUpperCase(Locale.ROOT);
 
-            if (producto.getStock() < item.cantidad()) {
-                throw new ResponseStatusException(
-                        HttpStatus.CONFLICT,
-                        "Stock insuficiente para '" + producto.getNombre()
-                                + "'. Disponible: " + producto.getStock()
-                                + ", solicitado: " + item.cantidad()
-                );
-            }
-
-            // Descontar stock en el servidor
-            producto.setStock(producto.getStock() - item.cantidad());
-            productoRepository.save(producto);
-
-            int precioUnitario = producto.getPrecio();
-            int subtotalItem = precioUnitario * item.cantidad();
-
-            DetalleBoleta detalle = new DetalleBoleta();
-            detalle.setProducto(producto);
-            detalle.setTalla(item.talla().trim().toUpperCase(Locale.ROOT));
-            detalle.setCantidad(item.cantidad());
-            detalle.setPrecioUnitario(precioUnitario);
-            detalle.setSubtotal(subtotalItem);
-
-            boleta.agregarDetalle(detalle);
-            subtotalAcumulado += subtotalItem;
+            itemsAReservar.add(new ItemReservaPayload(prodId, tallaNorm, colorNorm, item.cantidad()));
+            subtotalCalculado += producto.getPrecio() * item.cantidad();
         }
 
-        int envio = boleta.getDetalles().isEmpty() ? 0 : COSTO_ENVIO_FIJO;
-        boleta.setSubtotal(subtotalAcumulado);
-        boleta.setEnvio(envio);
-        boleta.setTotal(subtotalAcumulado + envio);
+        int envio = itemsAReservar.isEmpty() ? 0 : COSTO_ENVIO_FIJO;
+        int totalACobrar = subtotalCalculado + envio;
+        String referenciaOrden = "ORD-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT);
 
-        Boleta guardada = boletaRepository.save(boleta);
-        return BoletaResponse.fromEntity(guardada);
+        // 1. Reservar stock en microservicio-inventario (8083)
+        ReservaRespuesta reserva = inventarioClient.reservar(referenciaOrden, itemsAReservar);
+
+        PagoRespuesta pago = null;
+        try {
+            // 2. Procesar pago en microservicio-pagos (8084)
+            pago = pagoClient.procesarPago(
+                    referenciaOrden,
+                    totalACobrar,
+                    request.metodoPago(),
+                    request.ultimosDigitos(),
+                    request.cvv(),
+                    request.forzarRechazo()
+            );
+
+            // 3. Persistir la boleta en el backend principal (8081)
+            Boleta boleta = new Boleta();
+            boleta.setUsuario(usuario);
+            boleta.setFecha(LocalDateTime.now());
+            boleta.setEstado(EstadoBoleta.PAGADA);
+
+            for (ItemReservaPayload item : itemsAReservar) {
+                Producto producto = productosCache.get(item.productoId());
+
+                producto.setStock(Math.max(0, producto.getStock() - item.cantidad()));
+                productoRepository.save(producto);
+
+                int precioUnitario = producto.getPrecio();
+                DetalleBoleta detalle = new DetalleBoleta();
+                detalle.setProducto(producto);
+                detalle.setTalla(item.talla());
+                detalle.setColor(item.color());
+                detalle.setCantidad(item.cantidad());
+                detalle.setPrecioUnitario(precioUnitario);
+                detalle.setSubtotal(precioUnitario * item.cantidad());
+
+                boleta.agregarDetalle(detalle);
+            }
+
+            boleta.setSubtotal(subtotalCalculado);
+            boleta.setEnvio(envio);
+            boleta.setTotal(totalACobrar);
+
+            Boleta guardada = boletaRepository.save(boleta);
+
+            // 4. Confirmar reserva de stock en 8083 y vincular boletaId al pago en 8084
+            inventarioClient.confirmarReserva(reserva.id());
+            pagoClient.asociarBoleta(pago.id(), guardada.getId());
+
+            return BoletaResponse.fromEntity(guardada);
+        } catch (RuntimeException ex) {
+            // Compensación Saga: reembolsar pago si ya había sido aprobado y liberar stock reservado
+            if (pago != null && pago.id() != null) {
+                pagoClient.reembolsarPorId(pago.id(), "Reembolso automático por error al generar la orden");
+            }
+            inventarioClient.liberarReserva(reserva.id());
+            throw ex;
+        }
     }
 
     @Transactional(readOnly = true)
@@ -168,9 +205,8 @@ public class BoletaService {
             );
         }
 
-        // Reponer stock una única vez al cancelar
         if (nuevoEstado == EstadoBoleta.CANCELADA && estadoActual != EstadoBoleta.CANCELADA) {
-            reponerStockBoleta(boleta);
+            compensarOrden(boleta, "Cancelación de Boleta #" + boleta.getId());
         }
 
         boleta.setEstado(nuevoEstado);
@@ -183,26 +219,10 @@ public class BoletaService {
         Boleta boleta = obtenerEntidadPorId(id);
 
         if (boleta.getEstado() != EstadoBoleta.CANCELADA && boleta.getEstado() != EstadoBoleta.DEVUELTA) {
-            reponerStockBoleta(boleta);
+            compensarOrden(boleta, "Eliminación de Boleta #" + boleta.getId());
         }
 
         boletaRepository.delete(boleta);
-    }
-
-    private void reponerStockBoleta(Boleta boleta) {
-        for (DetalleBoleta detalle : boleta.getDetalles()) {
-            Producto producto = detalle.getProducto();
-            producto.setStock(producto.getStock() + detalle.getCantidad());
-            productoRepository.save(producto);
-        }
-    }
-
-    private Boleta obtenerEntidadPorId(Long id) {
-        return boletaRepository.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND,
-                        "Boleta no encontrada con ID: " + id
-                ));
     }
 
     @Transactional
@@ -220,19 +240,45 @@ public class BoletaService {
                     "La boleta ya fue " + estadoAnterior.name().toLowerCase() + " y su stock ya fue repuesto.");
         }
 
-        for (DetalleBoleta detalle : boleta.getDetalles()) {
-            Producto producto = detalle.getProducto();
-            producto.setStock(producto.getStock() + detalle.getCantidad());
-            productoRepository.save(producto);
-        }
+        compensarOrden(boleta, "Devolución de Boleta #" + boleta.getId());
 
         boleta.setEstado(EstadoBoleta.DEVUELTA);
         return BoletaResponse.fromEntity(boletaRepository.save(boleta));
     }
 
+    private void compensarOrden(Boleta boleta, String motivo) {
+        // 1. Reponer stock en microservicio-inventario (8083) y catálogo local
+        for (DetalleBoleta detalle : boleta.getDetalles()) {
+            Producto producto = detalle.getProducto();
+            String color = detalle.getColor() != null ? detalle.getColor() : "UNICO";
+
+            inventarioClient.reponerStock(
+                    producto.getId(),
+                    detalle.getTalla(),
+                    color,
+                    detalle.getCantidad(),
+                    motivo
+            );
+
+            producto.setStock(producto.getStock() + detalle.getCantidad());
+            productoRepository.save(producto);
+        }
+
+        // 2. Reembolsar pago en microservicio-pagos (8084)
+        pagoClient.reembolsarPorBoleta(boleta.getId(), motivo);
+    }
+
+    private Boleta obtenerEntidadPorId(Long id) {
+        return boletaRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Boleta no encontrada con ID: " + id
+                ));
+    }
+
     @Transactional(readOnly = true)
-    public java.util.Map<String, Object> generarReporteVentas() {
-        java.util.List<Boleta> todas = boletaRepository.findAll();
+    public Map<String, Object> generarReporteVentas() {
+        List<Boleta> todas = boletaRepository.findAll();
 
         long ventasValidas = 0;
         long ventasDevueltas = 0;
@@ -254,7 +300,7 @@ public class BoletaService {
 
         long ticketPromedio = ventasValidas > 0 ? Math.round((double) totalRecaudado / ventasValidas) : 0;
 
-        java.util.Map<String, Object> reporte = new java.util.HashMap<>();
+        Map<String, Object> reporte = new HashMap<>();
         reporte.put("totalBoletas", todas.size());
         reporte.put("ventasValidas", ventasValidas);
         reporte.put("ventasDevueltas", ventasDevueltas);

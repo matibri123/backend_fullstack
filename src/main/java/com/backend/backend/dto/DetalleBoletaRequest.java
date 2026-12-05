@@ -14,8 +14,15 @@ public record DetalleBoletaRequest(
     @Size(max = 10, message = "La talla no puede superar los 10 caracteres")
     String talla,
 
+    @Size(max = 30, message = "El color no puede superar los 30 caracteres")
+    String color,
+
     @NotNull(message = "La cantidad es obligatoria")
     @Positive(message = "La cantidad debe ser mayor a 0")
     Integer cantidad
 
-) {}
+) {
+    public DetalleBoletaRequest(String productoId, String talla, Integer cantidad) {
+        this(productoId, talla, "UNICO", cantidad);
+    }
+}

@@ -4,20 +4,21 @@ import jakarta.persistence.*;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
+import jakarta.validation.constraints.PositiveOrZero;
 
 @Entity
-@Table(name = "detalle_boleta")
+@Table(name = "detalle_boletas")
 public class DetalleBoleta {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "boleta_id", nullable = false)
     private Boleta boleta;
 
-    @ManyToOne(fetch = FetchType.EAGER, optional = false)
+    @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "producto_id", nullable = false)
     private Producto producto;
 
@@ -25,23 +26,25 @@ public class DetalleBoleta {
     @Column(nullable = false, length = 10)
     private String talla;
 
+    @Column(length = 30)
+    private String color = "UNICO";
+
     @NotNull
     @Positive
     @Column(nullable = false)
     private Integer cantidad;
 
     @NotNull
-    @Positive
+    @PositiveOrZero
     @Column(name = "precio_unitario", nullable = false)
     private Integer precioUnitario;
 
     @NotNull
-    @Positive
+    @PositiveOrZero
     @Column(nullable = false)
     private Integer subtotal;
 
-    public DetalleBoleta() {
-    }
+    public DetalleBoleta() {}
 
     public Long getId() {
         return id;
@@ -73,6 +76,14 @@ public class DetalleBoleta {
 
     public void setTalla(String talla) {
         this.talla = talla;
+    }
+
+    public String getColor() {
+        return color;
+    }
+
+    public void setColor(String color) {
+        this.color = color;
     }
 
     public Integer getCantidad() {
