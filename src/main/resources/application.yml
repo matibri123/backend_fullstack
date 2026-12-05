@@ -1,0 +1,67 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: modaexpress-api-gateway
+  cloud:
+    gateway:
+      default-filters:
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_UNIQUE
+      globalcors:
+        add-to-simple-url-handler-mapping: true
+        cors-configurations:
+          '[/**]':
+            allowedOrigins:
+              - "http://localhost:5173"
+              - "http://localhost:5174"
+            allowedMethods:
+              - GET
+              - POST
+              - PUT
+              - PATCH
+              - DELETE
+              - OPTIONS
+            allowedHeaders: "*"
+            allowCredentials: true
+      routes:
+        - id: ms-autenticacion-mascara
+          uri: http://localhost:8081
+          predicates:
+            - Path=/gw/seguridad/**
+          filters:
+            - RewritePath=/gw/seguridad(?<segment>/?.*), /api/v1/auth${segment}
+
+        - id: ms-productos-mascara
+          uri: http://localhost:8081
+          predicates:
+            - Path=/gw/catalogo/**
+          filters:
+            - RewritePath=/gw/catalogo(?<segment>/?.*), /api/v1/productos${segment}
+
+        - id: ms-categorias-mascara
+          uri: http://localhost:8081
+          predicates:
+            - Path=/gw/familias/**
+          filters:
+            - RewritePath=/gw/familias(?<segment>/?.*), /api/v1/categorias${segment}
+
+        - id: ms-ventas-mascara
+          uri: http://localhost:8081
+          predicates:
+            - Path=/gw/ventas/**
+          filters:
+            - RewritePath=/gw/ventas(?<segment>/?.*), /api/v1/boletas${segment}
+
+        - id: ms-usuarios-mascara
+          uri: http://localhost:8081
+          predicates:
+            - Path=/gw/cuentas/**
+          filters:
+            - RewritePath=/gw/cuentas(?<segment>/?.*), /api/v1/usuarios${segment}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
