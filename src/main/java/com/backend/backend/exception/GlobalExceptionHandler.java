@@ -96,10 +96,13 @@ public class GlobalExceptionHandler {
             Exception ex,
             HttpServletRequest request) {
 
+        ex.printStackTrace();
+        String detalle = ex.getClass().getSimpleName() + ": " + (ex.getMessage() != null ? ex.getMessage() : "sin detalle");
+
         ErrorResponse body = new ErrorResponse(
                 HttpStatus.INTERNAL_SERVER_ERROR.value(),
                 HttpStatus.INTERNAL_SERVER_ERROR.getReasonPhrase(),
-                "Error interno inesperado en el servidor",
+                "Error interno: " + detalle,
                 request.getRequestURI()
         );
 
