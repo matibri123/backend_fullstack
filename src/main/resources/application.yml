@@ -125,6 +125,13 @@ spring:
           filters:
             - RewritePath=/gw/carrito(?<segment>/?.*), /api/v1/carrito${segment}
 
+        - id: ms-resenas
+          uri: http://localhost:8090
+          predicates:
+            - Path=/gw/resenas/**
+          filters:
+            - RewritePath=/gw/resenas(?<segment>/?.*), /api/v1/resenas${segment}
+
 management:
   endpoints:
     web:
