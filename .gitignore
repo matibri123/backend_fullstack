@@ -1,6 +1,7 @@
 target/
+*.jar
+*.war
 .idea/
 *.iml
-.settings/
-.classpath
-.project
+.vscode/
+.DS_Store
