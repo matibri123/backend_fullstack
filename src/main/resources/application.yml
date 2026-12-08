@@ -118,12 +118,26 @@ spring:
           filters:
             - RewritePath=/gw/auditoria(?<segment>/?.*), /api/v1/auditoria${segment}
 
+        - id: ms-cupones
+          uri: http://localhost:8091
+          predicates:
+            - Path=/gw/cupones/**
+          filters:
+            - RewritePath=/gw/cupones(?<segment>/?.*), /api/v1/cupones${segment}
+
         - id: ms-carrito
           uri: http://localhost:8089
           predicates:
             - Path=/gw/carrito/**
           filters:
             - RewritePath=/gw/carrito(?<segment>/?.*), /api/v1/carrito${segment}
+
+        - id: ms-soporte
+          uri: http://localhost:8092
+          predicates:
+            - Path=/gw/soporte/**
+          filters:
+            - RewritePath=/gw/soporte(?<segment>/?.*), /api/soporte${segment}
 
 management:
   endpoints:
